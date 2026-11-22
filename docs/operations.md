@@ -10,7 +10,7 @@ Sam will activate hosting after the application handoff. No Render or Neon resou
 4. Set `APP_ORIGIN` to the public HTTPS origin. A trailing root slash, hostname casing, and default ports are normalized to match browser Origin headers. Credentials, page paths, query strings, and fragments are rejected at startup. Set `OWNER_USERNAME` and a private `OWNER_PASSWORD` of at least 12 characters. The Blueprint generates `SESSION_SECRET`.
 5. Set `GITHUB_TOKEN` to a server-only fine-grained GitHub token with the minimum read access needed for public repository contents. The API rejects private repositories even if the credential could read them.
 6. Keep `DEMO_ENABLED=true`, `DEMO_USERNAME=demo`, and `DEMO_PASSWORD=releasedesk` to enable the public sandbox. These are intentionally public and confer no owner access.
-7. Deploy after CI checks pass. Startup applies pending SQL migrations under node-pg-migrate's database advisory lock, bootstraps missing login users, then listens on Render's injected `PORT`.
+7. Deploy after CI checks pass. Startup applies pending SQL migrations under node-pg-migrate's database advisory lock, bootstraps owner access and reconciles demo credentials, then listens on Render's injected `PORT`.
 8. Check `/api/health`, log in as owner, create a draft, then verify the public demo in an independent browser session. Check secure cookies, logout, clipboard export, and a direct reload of a release URL.
 9. Set the repository About URL to the verified HTTPS URL and replace the deployment-pending line in the README with that link.
 
@@ -36,7 +36,7 @@ Use separate development, test, and production databases. Only the local Compose
 
 ## Owner passwords
 
-Bootstrap never overwrites an existing password on restart. The owner workspace survives all demo resets.
+Bootstrap preserves existing owner passwords on restart. The owner workspace survives all demo resets.
 
 To set or rotate the owner password, set the desired `OWNER_USERNAME` and `OWNER_PASSWORD` securely in the execution environment and run:
 
@@ -45,6 +45,18 @@ npm run owner:password
 ```
 
 The command hashes with Argon2id and invalidates the owner's existing sessions. Run it from a trusted local checkout pointed at the intended database. It never prints the password or connection string. Do not place a password in a shell command argument. Render's free plan has no interactive shell, so this administrative command can run locally with the Neon connection in an ignored `.env`.
+
+## Demo access settings
+
+The login page publishes `DEMO_USERNAME` and `DEMO_PASSWORD`. Apply changes by restarting the API or redeploying the service.
+
+- A changed demo password updates its stored hash and revokes that account's sessions. Visitors sign in again using the newly published credentials.
+- A changed demo username accepts only the newly configured demo account. Previous demo sessions are revoked and the old demo login is rejected.
+- `DEMO_ENABLED=false` blocks demo login and existing demo requests. Startup removes stored demo sessions, including idle sessions, so re-enabling requires a fresh login.
+- Restarting with the same demo credentials preserves valid sessions and their assigned sandboxes.
+- Bootstrap rejects an account being reused for a different role. Account changes and session revocations commit together, and a role conflict rolls them back.
+
+Owner passwords continue to use the administrative rotation command above. Demo configuration changes preserve workspace data for its usual expiry and maintenance cleanup. Visitors whose sessions were revoked receive a fresh sandbox when they sign in again.
 
 ## Migrations and rollback
 

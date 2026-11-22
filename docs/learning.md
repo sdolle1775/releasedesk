@@ -41,6 +41,26 @@ The live check used GitHub's unauthenticated API. Two verification runs consumed
 
 Hosting activation and verification remain a future checkpoint. HTTPS cookie behavior here was checked through local integration tests with proxy headers. A public deployment still needs the browser checks in the [operations runbook](operations.md).
 
+## Checkpoint 3 — demo access across configuration changes
+
+Reviewed November 22, 2026, starting from checkpoint `918dfa9`. This checkpoint covers demo credentials and session access across restarts.
+
+The review reproduced five failing cases. A changed demo password could disagree with the credentials published on the login page. Disabled or renamed demo accounts could retain access through existing sessions, and bootstrap accepted usernames already assigned to the other account role.
+
+Bootstrap now reconciles the configured demo password and revokes sessions when that password changes. Disabling or renaming demo access removes prior demo sessions, and request authorization checks the active demo configuration. Account reconciliation and session revocation run in one transaction. An account role conflict rolls back the changes. Repeated startup with the same credentials preserves valid sessions, and existing owner passwords continue to use the administrative rotation command.
+
+| Verification | Result |
+| --- | --- |
+| Lint, TypeScript, and production build | Passed |
+| Unit, adapter, migration, API, configuration, and authentication tests | 49 passed against real PostgreSQL 17 |
+| Desktop/mobile browser workflows | 7 passed, with the duplicate mobile isolation case intentionally skipped |
+| Live release verification | Passed through the built server against six public GitHub commits using the existing local database |
+| Production dependency audit | `npm audit --omit=dev` reported zero vulnerabilities |
+
+The five new regressions cover concurrent bootstrap, demo password rotation, owner access and password preservation, disabling and re-enabling access with an idle session, demo renaming, and rollback for both directions of an account role conflict. Workspace data remains subject to its existing expiry and maintenance rules. See the [demo access settings](operations.md#demo-access-settings).
+
+Hosting activation and public HTTPS verification remain a future checkpoint.
+
 ## Study and explain the implementation
 
 Use these checkpoints to study and explain the implementation. Each has a runnable verification and a question worth answering in your own words.

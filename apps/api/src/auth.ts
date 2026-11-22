@@ -14,28 +14,50 @@ export const passwordOptions = {
 export async function bootstrapUsers(pool: Pool, config: Config) {
   if (config.OWNER_PASSWORD && config.OWNER_PASSWORD.length < 12)
     throw new Error('OWNER_PASSWORD must have at least 12 characters');
-  for (const [username, password, role] of [
-    [config.OWNER_USERNAME, config.OWNER_PASSWORD, 'owner'],
-    [config.DEMO_USERNAME, config.DEMO_PASSWORD, 'demo'],
-  ]) {
-    if (!password || (role === 'demo' && config.DEMO_ENABLED === 'false')) continue;
-    const exists = (await pool.query('SELECT id FROM users WHERE username=$1', [username])).rows[0];
-    if (!exists)
-      await pool.query(
-        'INSERT INTO users(username,password_hash,role) VALUES($1,$2,$3) ON CONFLICT(username) DO NOTHING',
-        [username, await argon2.hash(password, passwordOptions), role],
+  await transaction(pool, async (db) => {
+    for (const [username, password, role] of [
+      [config.OWNER_USERNAME, config.OWNER_PASSWORD, 'owner'],
+      [config.DEMO_USERNAME, config.DEMO_PASSWORD, 'demo'],
+    ]) {
+      if (!password || (role === 'demo' && config.DEMO_ENABLED === 'false')) continue;
+      const hash = await argon2.hash(password, passwordOptions);
+      // Lock and return an existing account without replacing its role or password.
+      const user = (
+        await db.query(
+          `INSERT INTO users(username,password_hash,role) VALUES($1,$2,$3)
+           ON CONFLICT(username) DO UPDATE SET username=EXCLUDED.username
+           RETURNING id,role,password_hash`,
+          [username, hash, role],
+        )
+      ).rows[0];
+      ensure(
+        user.role === role,
+        409,
+        'USERNAME_CONFLICT',
+        `The configured ${role} username belongs to a different account role. Choose another username.`,
       );
-  }
-  const owner = (
-    await pool.query("SELECT id FROM users WHERE username=$1 AND role='owner'", [
-      config.OWNER_USERNAME,
-    ])
-  ).rows[0];
-  if (owner)
-    await pool.query(
-      "INSERT INTO workspaces(user_id,kind) VALUES($1,'owner') ON CONFLICT DO NOTHING",
-      [owner.id],
+      if (role === 'demo' && !(await argon2.verify(user.password_hash, password))) {
+        await db.query('UPDATE users SET password_hash=$1 WHERE id=$2', [hash, user.id]);
+        await db.query("DELETE FROM sessions WHERE sess->'auth'->>'userId'=$1", [user.id]);
+      }
+    }
+    const owner = (
+      await db.query("SELECT id FROM users WHERE username=$1 AND role='owner'", [
+        config.OWNER_USERNAME,
+      ])
+    ).rows[0];
+    if (owner)
+      await db.query(
+        "INSERT INTO workspaces(user_id,kind) VALUES($1,'owner') ON CONFLICT DO NOTHING",
+        [owner.id],
+      );
+    await db.query(
+      `DELETE FROM sessions s USING users u
+       WHERE s.sess->'auth'->>'userId'=u.id::text AND u.role='demo'
+       AND ($1='false' OR u.username<>$2)`,
+      [config.DEMO_ENABLED, config.DEMO_USERNAME],
     );
+  });
 }
 export async function createSandbox(
   service: WorkspaceService,

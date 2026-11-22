@@ -155,7 +155,11 @@ export function createApp(config: Config, pool: Pool, github?: GitHubSource) {
           [workspaceId, userId],
         )
       ).rows[0];
-      if (row) {
+      if (
+        row &&
+        (row.kind !== 'demo' ||
+          (config.DEMO_ENABLED === 'true' && row.username === config.DEMO_USERNAME))
+      ) {
         req.actor = {
           userId,
           workspaceId,
@@ -219,7 +223,10 @@ export function createApp(config: Config, pool: Pool, github?: GitHubSource) {
       .verify(user?.password_hash ?? fallback, input.password)
       .catch(() => false);
     ensure(
-      user && valid && (user.role !== 'demo' || config.DEMO_ENABLED === 'true'),
+      user &&
+        valid &&
+        (user.role !== 'demo' ||
+          (config.DEMO_ENABLED === 'true' && user.username === config.DEMO_USERNAME)),
       401,
       'INVALID_LOGIN',
       'Username or password is incorrect.',

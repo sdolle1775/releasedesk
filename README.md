@@ -40,7 +40,9 @@ Open [http://localhost:5173](http://localhost:5173) and choose **Open demo works
 
 Set a server-side `GITHUB_TOKEN` in `.env` for reliable live imports. Without a token, GitHub's unauthenticated limits apply. The recorded sync demonstration needs no token.
 
-For your own persistent workspace, set `OWNER_USERNAME` and an `OWNER_PASSWORD` of at least 12 characters in `.env`, then restart the API or run `npm run db:seed`. Existing passwords are deliberately preserved by bootstrap. To rotate a password, use the admin command described in the [runbook](docs/operations.md#owner-passwords).
+For your own persistent workspace, set `OWNER_USERNAME` and an `OWNER_PASSWORD` of at least 12 characters in `.env`, then restart the API or run `npm run db:seed`. Existing owner passwords are deliberately preserved by bootstrap. To rotate an owner password, use the admin command described in the [runbook](docs/operations.md#owner-passwords).
+
+Demo credentials follow `DEMO_USERNAME` and `DEMO_PASSWORD` on startup. Changing the demo password revokes its existing sessions. Renaming or disabling demo access retires the previous demo sessions. See [demo access settings](docs/operations.md#demo-access-settings).
 
 ## Quick start: Docker
 
