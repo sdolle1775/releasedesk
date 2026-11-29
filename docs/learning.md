@@ -61,6 +61,25 @@ The five new regressions cover concurrent bootstrap, demo password rotation, own
 
 Hosting activation and public HTTPS verification remain a future checkpoint.
 
+## Final acceptance — local MVP
+
+Reviewed November 29, 2026, starting from checkpoint `d8dca6c`. The local MVP is complete: import public GitHub commits, retain editorial decisions through sync, export Markdown, finish the checklist, and preserve finalized release history. The owner workspace, isolated demo sessions, setup commands, deployment packaging, and operations handoff are included.
+
+The final review reproduced a data-loss edge case: an initial import could commit successfully, then fail while reading the response and delete its saved draft. Cleanup now locks the release and checks for saved content or an active sync before removing it. Three regression tests cover response-read failure after commit, a concurrent retry, and retention of the failure audit when an empty draft is removed.
+
+| Verification | Result |
+| --- | --- |
+| Lint, TypeScript, and production build | Passed |
+| Unit, adapter, migration, API, configuration, and authentication tests | 52 passed against real PostgreSQL 17 |
+| Desktop/mobile browser workflows | 7 passed, with the duplicate mobile isolation case intentionally skipped |
+| Normal local startup | `npm run dev:local` started PostgreSQL, API, and Vite; the frontend returned HTTP 200 |
+| Live GitHub acceptance | `npm run smoke:live` passed against six public commits, including edit preservation, export, finalization, isolation, reset, and logout |
+| Production dependency audit | `npm audit --omit=dev` reported zero vulnerabilities |
+
+The live check used the existing local database and GitHub's unauthenticated API. It reset its first sandbox and signed out both sessions; remaining sandbox data expires through normal maintenance.
+
+Public hosting is the remaining activation step. Render and Neon are not connected, so no hosted resources or public HTTPS verification are claimed. Follow the [deployment runbook](operations.md#render-and-neon-deployment), verify the live workflow at the resulting URL, and update the README and repository About link. The backup/restore procedure is documented but has not been exercised locally; the portable PostgreSQL package does not include `pg_dump` or `pg_restore`. Test that procedure with PostgreSQL 17 client tools before relying on hosted backups.
+
 ## Study and explain the implementation
 
 Use these checkpoints to study and explain the implementation. Each has a runnable verification and a question worth answering in your own words.

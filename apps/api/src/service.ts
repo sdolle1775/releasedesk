@@ -279,8 +279,18 @@ export class WorkspaceService {
     try {
       return await this.sync(actor, id);
     } catch (error) {
-      // A failed initial import has no usable draft. Keep its audit attempt at repository scope.
+      // Only discard an unimported draft after all sync attempts have stopped.
       await transaction(this.pool, async (db) => {
+        const release = (
+          await db.query('SELECT last_synced_at FROM releases WHERE id=$1 FOR UPDATE', [id])
+        ).rows[0];
+        if (!release || release.last_synced_at) return;
+        const active = await db.query(
+          "SELECT 1 FROM sync_runs WHERE release_id=$1 AND status='running'",
+          [id],
+        );
+        if (active.rowCount) return;
+        // Preserve failed attempts at repository scope when removing the empty draft.
         await db.query('UPDATE sync_runs SET release_id=NULL WHERE release_id=$1', [id]);
         await db.query('DELETE FROM releases WHERE id=$1', [id]);
       });

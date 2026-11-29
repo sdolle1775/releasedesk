@@ -6,7 +6,9 @@
 
 A release preparation workspace for open-source maintainers. Turn public GitHub commits into persistent, editable release notes, keep your decisions through every sync, and work through the last checks before shipping.
 
-**Live demo:** deployment is awaiting owner configuration of Render and Neon. See the [deployment runbook](docs/operations.md). The complete application runs locally using either command below; demo credentials are **`demo` / `releasedesk`**.
+**Status:** local MVP complete, with [final acceptance recorded November 29, 2026](docs/learning.md#final-acceptance--local-mvp). Run the complete application using either command below; demo credentials are **`demo` / `releasedesk`**.
+
+**Live demo:** deployment is awaiting owner configuration of Render and Neon. See the [deployment runbook](docs/operations.md).
 
 ## What it does
 

@@ -8,6 +8,7 @@ import { readConfig, type Config } from '../src/config.js';
 import type { Comparison, GitHubSource } from '../src/github.js';
 import { AppError } from '../src/errors.js';
 import type { ReleaseDetail } from '@releasedesk/contracts';
+import type { WorkspaceService } from '../src/service.js';
 
 const sha = (n: number) => n.toString(16).padStart(40, '0');
 const fact = (n: number) => ({
@@ -346,6 +347,98 @@ describe('persistent release API with real PostgreSQL', () => {
     expect(saved.entries).toEqual(release.entries);
     expect(saved.headSha).toBe(release.headSha);
     expect(saved.syncRuns[0].status).toBe('failed');
+  });
+  it('preserves an initial import when reading its response fails after commit', async () => {
+    const auth = await login();
+    const repo = (
+      await post(auth, '/api/repositories')
+        .send({ owner: 'example', name: 'repository' })
+        .expect(201)
+    ).body;
+    const service = app.locals.service as WorkspaceService;
+    const detail = vi
+      .spyOn(service, 'detail')
+      .mockRejectedValueOnce(new Error('Simulated response read failure'));
+    try {
+      await post(auth, `/api/repositories/${repo.id}/releases`)
+        .send({ title: 'Committed draft', baseRef: 'v1', headRef: 'master' })
+        .expect(500);
+      const releases = (await auth.agent.get('/api/releases').expect(200)).body;
+      expect(releases).toHaveLength(1);
+      const saved = (await auth.agent.get(`/api/releases/${releases[0].id}`).expect(200)).body;
+      expect(saved.entries.map((entry: { commitSha: string }) => entry.commitSha)).toEqual([
+        sha(1),
+        sha(2),
+      ]);
+      expect(saved.checklist).toHaveLength(5);
+      expect(saved.lastSyncedAt).not.toBeNull();
+      expect(saved.syncRuns[0]).toMatchObject({ status: 'succeeded', total: 2 });
+    } finally {
+      detail.mockRestore();
+    }
+  });
+  it('removes an unsuccessful initial draft while retaining its repository audit', async () => {
+    const auth = await login();
+    const repo = (
+      await post(auth, '/api/repositories')
+        .send({ owner: 'example', name: 'repository' })
+        .expect(201)
+    ).body;
+    vi.mocked(github.compare).mockRejectedValueOnce(
+      new AppError(502, 'INCOMPLETE_COMPARISON', 'Later page failed'),
+    );
+    await post(auth, `/api/repositories/${repo.id}/releases`)
+      .send({ title: 'Failed import', baseRef: 'v1', headRef: 'master' })
+      .expect(502);
+    expect((await auth.agent.get('/api/releases').expect(200)).body).toEqual([]);
+    expect(
+      (
+        await pool.query(
+          'SELECT release_id,status,error_code FROM sync_runs WHERE repository_id=$1',
+          [repo.id],
+        )
+      ).rows,
+    ).toEqual([{ release_id: null, status: 'failed', error_code: 'INCOMPLETE_COMPARISON' }]);
+  });
+  it('preserves a draft claimed by another sync during initial import cleanup', async () => {
+    const auth = await login();
+    const repo = (
+      await post(auth, '/api/repositories')
+        .send({ owner: 'example', name: 'repository' })
+        .expect(201)
+    ).body;
+    const service = app.locals.service as WorkspaceService;
+    let entered!: () => void;
+    let finish!: (value: Comparison) => void;
+    const started = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    vi.mocked(github.compare).mockImplementationOnce(() => {
+      entered();
+      return new Promise((resolve) => {
+        finish = resolve;
+      });
+    });
+    let retry: Promise<{ status: number; body: ReleaseDetail }> | undefined;
+    const sync = vi.spyOn(service, 'sync').mockImplementationOnce(async (_actor, id) => {
+      retry = post(auth, `/api/releases/${id}/sync`).then((response) => response);
+      await started;
+      throw new AppError(409, 'SYNC_RUNNING', 'Another sync has claimed this draft.');
+    });
+    try {
+      await post(auth, `/api/repositories/${repo.id}/releases`)
+        .send({ title: 'Retried import', baseRef: 'v1', headRef: 'master' })
+        .expect(409);
+      finish(current);
+      const result = await retry!;
+      expect(result.status).toBe(200);
+      expect(result.body.entries).toHaveLength(2);
+      expect(result.body.syncRuns[0].status).toBe('succeeded');
+    } finally {
+      finish?.(current);
+      await retry;
+      sync.mockRestore();
+    }
   });
   it('requires complete checklists, freezes Markdown, and rejects every finalized mutation', async () => {
     const auth = await login();

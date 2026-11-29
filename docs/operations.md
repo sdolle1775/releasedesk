@@ -82,6 +82,7 @@ Store backup files outside the Git repository in encrypted storage. Restore into
 - Failed API responses include a request ID header. Inspect the corresponding application logs and `sync_runs` record.
 - GitHub primary/secondary rate limits return an actionable message and retry time when available. Retry manually after that time; do not repeatedly hammer the API.
 - A sync interrupted by a process restart is reclaimable after two minutes. A retry imports a complete fresh snapshot and cannot partially overwrite prior content.
+- If initial import reports an error after saving, reload the workspace overview before creating another draft. A completed import remains available, and cleanup preserves a draft claimed by an active retry. A failed import with no saved content or active retry removes the empty draft but retains its audit at repository scope.
 - Startup and demo creation prune expired sandboxes, old quota events, and old cached data. Session middleware periodically prunes expired sessions. Demo quota evidence is retained for at most the cleanup window and contains HMACs rather than raw IP addresses.
 - The deployment is intentionally one service instance. PostgreSQL constraints/locks protect sync and quota operations; the broad request/login throttles use process memory and would need a shared limiter before scaling to multiple instances.
 
